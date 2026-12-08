@@ -44,6 +44,17 @@ blocks the start. Unconnected inputs are 0. Timers use simulated time (sum of cy
 
 The PLC starts in **STOP** – press ▶ Start before operating the input buttons.
 
+## Keyboard shortcuts
+
+| Shortcut                                | Action                      |
+| --------------------------------------- | --------------------------- |
+| `Ctrl+Z` / `⌘Z`                         | Undo                        |
+| `Ctrl+Shift+Z` / `⌘⇧Z` / `Ctrl+Y`       | Redo                        |
+| `Delete` / `Backspace`                  | Delete selected blocks/wires |
+
+Undo keeps the last **5** steps (`HISTORY_LIMIT` in `src/editor/history.ts`). One drag, one Delete press
+or typing into one field counts as a single step. Inside text fields the browser's own undo is used.
+
 ## Animation
 
 * 1 – green wire, balls flow from source to target; at a branch they start together and split.

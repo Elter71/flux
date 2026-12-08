@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { createBlock, emptyDiagram, gateInputCount, isGate, newId, parseDiagram, serializeDiagram } from '../engine';
 import type { Block, BlockParams, BlockType, Diagram } from '../engine';
 import { startStopExample } from '../examples';
+import { emptyHistory, record, redo, undo, type History } from './history';
 
 export interface BlockData extends Record<string, unknown> {
   blockType: BlockType;
@@ -54,6 +55,13 @@ function loadInitial(): Diagram {
 
 // ---- store -----------------------------------------------------------------------
 
+/** What an undo step restores. */
+interface Snapshot {
+  name: string;
+  nodes: PlcNode[];
+  edges: SignalEdge[];
+}
+
 interface DiagramStore {
   name: string;
   /** Incremented whenever a whole diagram is loaded – the canvas re-fits the view. */
@@ -71,59 +79,132 @@ interface DiagramStore {
   loadDiagram: (d: Diagram) => void;
   clear: () => void;
   diagram: () => Diagram;
+  /** Undo/redo stacks (see history.ts). */
+  history: History<Snapshot>;
+  undo: () => void;
+  redo: () => void;
 }
 
 const initial = loadInitial();
 
-export const useDiagramStore = create<DiagramStore>((set, get) => ({
-  name: initial.name,
-  loadId: 0,
-  ...fromDiagram(initial),
+/** Restored elements come back unselected, so undo never leaves a stale selection. */
+const restore = (snap: Snapshot): Snapshot => ({
+  name: snap.name,
+  nodes: snap.nodes.map((n) => ({ ...n, selected: false })),
+  edges: snap.edges.map((e) => ({ ...e, selected: false })),
+});
 
-  onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
-  onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
+export const useDiagramStore = create<DiagramStore>((set, get) => {
+  /** True between the first and last position change of a mouse drag. */
+  let dragging = false;
 
-  onConnect: (c) => {
-    if (!c.sourceHandle || !c.targetHandle) return;
-    // An input can have only one driver: a new wire replaces the old one.
-    const edges = get().edges.filter((e) => !(e.target === c.target && e.targetHandle === c.targetHandle));
-    edges.push({ id: newId('w'), type: 'signal', source: c.source, sourceHandle: c.sourceHandle, target: c.target, targetHandle: c.targetHandle });
-    set({ edges });
-  },
+  /**
+   * Save the current state as an undo step. Call *before* mutating.
+   * Actions sharing a `key` in quick succession become one step.
+   */
+  const commit = (key?: string) => {
+    const { name, nodes, edges, history } = get();
+    set({ history: record(history, { name, nodes, edges }, key) });
+  };
 
-  addBlock: (type, position) => {
-    const existing = get().diagram().blocks;
-    const block = createBlock(type, position, existing);
-    const node = { ...blockToNode(block), selected: true };
-    set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] });
-    return block.id;
-  },
+  return {
+    name: initial.name,
+    loadId: 0,
+    ...fromDiagram(initial),
+    history: emptyHistory<Snapshot>(),
 
-  updateParams: (id, patch) => {
-    let nodes = get().nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, params: { ...n.data.params, ...patch } } } : n));
-    let edges = get().edges;
-    // Fewer gate inputs → drop wires connected to removed ports.
-    const node = nodes.find((n) => n.id === id);
-    if (node && isGate(node.data.blockType) && patch.inputs !== undefined) {
-      const count = gateInputCount(node.data.params);
-      nodes = nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, params: { ...n.data.params, inputs: count } } } : n));
-      edges = edges.filter((e) => e.target !== id || Number(e.targetHandle?.slice(2)) <= count);
-    }
-    set({ nodes, edges });
-  },
+    onNodesChange: (changes) => {
+      const list = changes.toArray();
+      if (list.some((c) => c.type === 'remove')) commit('delete');
+      const moves = list.filter((c) => c.type === 'position');
+      if (moves.some((c) => c.dragging)) {
+        // One undo step per drag: snapshot only when the drag starts.
+        if (!dragging) commit();
+        dragging = true;
+      } else if (moves.some((c) => c.dragging === false)) {
+        dragging = false;
+      } else if (moves.length) {
+        commit('nudge'); // keyboard arrows – consecutive nudges coalesce
+      }
+      set({ nodes: changes.applyTo(get().nodes) });
+    },
+    onEdgesChange: (changes) => {
+      if (changes.toArray().some((c) => c.type === 'remove')) commit('delete');
+      set({ edges: changes.applyTo(get().edges) });
+    },
 
-  removeBlock: (id) => set({ nodes: get().nodes.filter((n) => n.id !== id), edges: get().edges.filter((e) => e.source !== id && e.target !== id) }),
+    onConnect: (c) => {
+      if (!c.sourceHandle || !c.targetHandle) return;
+      commit();
+      // An input can have only one driver: a new wire replaces the old one.
+      const edges = get().edges.filter((e) => !(e.target === c.target && e.targetHandle === c.targetHandle));
+      edges.push({ id: newId('w'), type: 'signal', source: c.source, sourceHandle: c.sourceHandle, target: c.target, targetHandle: c.targetHandle });
+      set({ edges });
+    },
 
-  select: (ids) => {
-    const s = new Set(ids);
-    set({ nodes: get().nodes.map((n) => ({ ...n, selected: s.has(n.id) })) });
-  },
+    addBlock: (type, position) => {
+      commit();
+      const existing = get().diagram().blocks;
+      // Don't drop a new block on top of an existing one: move it down a row until free.
+      const taken = (p: { x: number; y: number }) => existing.some((b) => Math.abs(b.position.x - p.x) < 120 && Math.abs(b.position.y - p.y) < 70);
+      while (taken(position)) position = { x: position.x, y: position.y + 80 };
+      const block = createBlock(type, position, existing);
+      const node = { ...blockToNode(block), selected: true };
+      set({ nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), node] });
+      return block.id;
+    },
 
-  setName: (name) => set({ name }),
-  loadDiagram: (d) => set({ name: d.name, loadId: get().loadId + 1, ...fromDiagram(d) }),
-  clear: () => set({ name: emptyDiagram().name, loadId: get().loadId + 1, nodes: [], edges: [] }),
-  diagram: () => toDiagram(get().name, get().nodes, get().edges),
-}));
+    updateParams: (id, patch) => {
+      // Typing into the same field is one undo step, not one per keystroke.
+      commit(`param:${id}:${Object.keys(patch).join(',')}`);
+      let nodes = get().nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, params: { ...n.data.params, ...patch } } } : n));
+      let edges = get().edges;
+      // Fewer gate inputs → drop wires connected to removed ports.
+      const node = nodes.find((n) => n.id === id);
+      if (node && isGate(node.data.blockType) && patch.inputs !== undefined) {
+        const count = gateInputCount(node.data.params);
+        nodes = nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, params: { ...n.data.params, inputs: count } } } : n));
+        edges = edges.filter((e) => e.target !== id || Number(e.targetHandle?.slice(2)) <= count);
+      }
+      set({ nodes, edges });
+    },
+
+    removeBlock: (id) => {
+      commit();
+      set({ nodes: get().nodes.filter((n) => n.id !== id), edges: get().edges.filter((e) => e.source !== id && e.target !== id) });
+    },
+
+    select: (ids) => {
+      const s = new Set(ids);
+      set({ nodes: get().nodes.map((n) => ({ ...n, selected: s.has(n.id) })) });
+    },
+
+    setName: (name) => {
+      commit('name');
+      set({ name });
+    },
+    loadDiagram: (d) => {
+      commit();
+      set({ name: d.name, loadId: get().loadId + 1, ...fromDiagram(d) });
+    },
+    clear: () => {
+      commit();
+      set({ name: emptyDiagram().name, loadId: get().loadId + 1, nodes: [], edges: [] });
+    },
+    diagram: () => toDiagram(get().name, get().nodes, get().edges),
+
+    undo: () => {
+      const { name, nodes, edges } = get();
+      const res = undo(get().history, { name, nodes, edges });
+      if (res) set({ ...restore(res.state), history: res.history });
+    },
+    redo: () => {
+      const { name, nodes, edges } = get();
+      const res = redo(get().history, { name, nodes, edges });
+      if (res) set({ ...restore(res.state), history: res.history });
+    },
+  };
+});
 
 // ---- persistence: debounced autosave to localStorage -------------------------------
 let saveTimer: ReturnType<typeof setTimeout> | undefined;

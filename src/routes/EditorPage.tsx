@@ -5,12 +5,14 @@ import { Canvas } from '../editor/Canvas';
 import { Palette } from '../editor/Palette';
 import { PropertiesPanel } from '../editor/PropertiesPanel';
 import { useDiagramStore } from '../editor/store';
+import { useUndoShortcuts } from '../editor/useUndoShortcuts';
 import { BottomPanel } from '../ui/BottomPanel';
 import { Toolbar } from '../ui/Toolbar';
 
 function EditorLayout() {
   const { screenToFlowPosition } = useReactFlow();
   const addBlock = useDiagramStore((s) => s.addBlock);
+  useUndoShortcuts();
 
   /** Double-click in the palette: drop the block in the middle of the visible canvas. */
   const addAtCenter = (type: BlockType) => {

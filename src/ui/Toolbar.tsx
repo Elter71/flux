@@ -14,6 +14,14 @@ const STATUS: Record<SimStatus, { label: MessageKey; cls: string }> = {
   pause: { label: 'status.pause', cls: 'bg-amber-500/15 text-amber-300 ring-amber-500/40' },
 };
 
+/** Curved arrow icon; mirrored for redo. */
+const ArrowIcon = ({ flip }: { flip?: boolean }) => (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={flip ? { transform: 'scaleX(-1)' } : undefined} aria-hidden>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+);
+
 const btn = 'inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
 
 export function Toolbar() {
@@ -23,6 +31,10 @@ export function Toolbar() {
   const sim = useSimStore();
   const name = useDiagramStore((s) => s.name);
   const setName = useDiagramStore((s) => s.setName);
+  const undo = useDiagramStore((s) => s.undo);
+  const redo = useDiagramStore((s) => s.redo);
+  const canUndo = useDiagramStore((s) => s.history.past.length > 0);
+  const canRedo = useDiagramStore((s) => s.history.future.length > 0);
   const [showExport, setShowExport] = useState(false);
   const status = STATUS[sim.status];
 
@@ -89,6 +101,12 @@ export function Toolbar() {
 
       {/* Files */}
       <div className="ml-auto flex items-center gap-1">
+        <button className={`${btn} text-slate-200 hover:bg-slate-800`} onClick={undo} disabled={!canUndo} title={t('toolbar.undoTitle')} aria-label={t('toolbar.undo')}>
+          <ArrowIcon />
+        </button>
+        <button className={`${btn} mr-2 text-slate-200 hover:bg-slate-800`} onClick={redo} disabled={!canRedo} title={t('toolbar.redoTitle')} aria-label={t('toolbar.redo')}>
+          <ArrowIcon flip />
+        </button>
         <Link to="/examples" className={`${btn} text-slate-300 hover:bg-slate-800`}>
           {t('toolbar.examples')}
         </Link>
