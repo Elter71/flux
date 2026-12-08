@@ -1,0 +1,82 @@
+@import 'tailwindcss';
+
+/* ---- Dark theme base ---------------------------------------------------- */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-slate-950 text-slate-200 antialiased;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+input[type='range'] {
+  accent-color: #0ea5e9;
+}
+input[type='checkbox'] {
+  accent-color: #0ea5e9;
+}
+
+/* ---- React Flow tweaks -------------------------------------------------- */
+.react-flow {
+  --xy-background-color: #0b1120;
+  --xy-node-border-radius: 6px;
+  --xy-controls-button-background-color: #1e293b;
+  --xy-controls-button-background-color-hover: #334155;
+  --xy-controls-button-color: #cbd5e1;
+  --xy-controls-button-border-color: #0f172a;
+}
+/* Our node draws its own frame. */
+.react-flow__node-plc {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Port colours: 1 = green, 0 = grey */
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #0f172a;
+  transition: background-color 120ms;
+}
+.react-flow__handle.handle-on {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+.react-flow__handle.handle-off {
+  background: #64748b;
+}
+.react-flow__handle:hover {
+  outline: 2px solid #38bdf8;
+}
+
+/* Balls glow */
+.signal-balls {
+  filter: drop-shadow(0 0 3px rgba(74, 222, 128, 0.9));
+}
+
+/* Lamp glow */
+.lamp-on {
+  box-shadow: 0 0 14px 4px rgba(74, 222, 128, 0.6);
+}
+
+/* Short pulse when a block output changes */
+.pulse-ring {
+  animation: pulse-ring 450ms ease-out;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.9);
+}
+@keyframes pulse-ring {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+.pulse-ring {
+  opacity: 0;
+}
