@@ -50,10 +50,18 @@ The PLC starts in **STOP** – press ▶ Start before operating the input button
 | --------------------------------------- | --------------------------- |
 | `Ctrl+Z` / `⌘Z`                         | Undo                        |
 | `Ctrl+Shift+Z` / `⌘⇧Z` / `Ctrl+Y`       | Redo                        |
+| `Ctrl+C` / `⌘C`                         | Copy selected blocks        |
+| `Ctrl+X` / `⌘X`                         | Cut selected blocks         |
+| `Ctrl+V` / `⌘V`                         | Paste                       |
+| `Ctrl+D` / `⌘D`                         | Duplicate selected blocks   |
 | `Delete` / `Backspace`                  | Delete selected blocks/wires |
 
 Undo keeps the last **5** steps (`HISTORY_LIMIT` in `src/editor/history.ts`). One drag, one Delete press
 or typing into one field counts as a single step. Inside text fields the browser's own undo is used.
+
+Copy takes the selected blocks plus the wires between them; pasted tags get a suffix (`Start_2`) so they stay
+unique. Clips go through the system clipboard, so they can be pasted into another tab with Flux open.
+Select several blocks with `Shift`+drag (box) or `Ctrl`/`⌘`+click.
 
 ## Animation
 

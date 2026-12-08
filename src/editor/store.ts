@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { createBlock, emptyDiagram, gateInputCount, isGate, newId, parseDiagram, serializeDiagram } from '../engine';
 import type { Block, BlockParams, BlockType, Diagram } from '../engine';
 import { startStopExample } from '../examples';
+import { instantiateClip, makeClip, parseClip, PASTE_OFFSET, serializeClip } from './clipboard';
 import { emptyHistory, record, redo, undo, type History } from './history';
 
 export interface BlockData extends Record<string, unknown> {
@@ -83,6 +84,14 @@ interface DiagramStore {
   history: History<Snapshot>;
   undo: () => void;
   redo: () => void;
+  /** Serialized clip of the selected blocks (null when nothing is selected). */
+  copySelection: () => string | null;
+  /** Copy, then delete the selection. */
+  cutSelection: () => string | null;
+  /** Paste a serialized clip; returns false when the text is not a Flux clip. */
+  paste: (text: string) => boolean;
+  /** Copy + paste in one step (Ctrl+D). */
+  duplicate: () => void;
 }
 
 const initial = loadInitial();
@@ -97,6 +106,9 @@ const restore = (snap: Snapshot): Snapshot => ({
 export const useDiagramStore = create<DiagramStore>((set, get) => {
   /** True between the first and last position change of a mouse drag. */
   let dragging = false;
+  /** Repeated pastes of the same clip cascade down-right instead of stacking. */
+  let lastClip = '';
+  let pasteCount = 0;
 
   /**
    * Save the current state as an undo step. Call *before* mutating.
@@ -202,6 +214,51 @@ export const useDiagramStore = create<DiagramStore>((set, get) => {
       const { name, nodes, edges } = get();
       const res = redo(get().history, { name, nodes, edges });
       if (res) set({ ...restore(res.state), history: res.history });
+    },
+
+    copySelection: () => {
+      const d = get().diagram();
+      const selected = new Set(get().nodes.filter((n) => n.selected).map((n) => n.id));
+      const clip = makeClip(d.blocks, d.connections, selected);
+      if (!clip) return null;
+      lastClip = serializeClip(clip);
+      pasteCount = 0;
+      return lastClip;
+    },
+    cutSelection: () => {
+      const text = get().copySelection();
+      if (!text) return null;
+      commit();
+      const gone = new Set(get().nodes.filter((n) => n.selected).map((n) => n.id));
+      set({
+        nodes: get().nodes.filter((n) => !gone.has(n.id)),
+        edges: get().edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)),
+      });
+      // Pasting after a cut puts the blocks back in place.
+      pasteCount = -1;
+      return text;
+    },
+    paste: (text) => {
+      const clip = parseClip(text);
+      if (!clip) return false;
+      if (text !== lastClip) {
+        lastClip = text;
+        pasteCount = 0;
+      }
+      pasteCount++;
+      commit();
+      const { blocks, connections } = instantiateClip(clip, get().diagram().blocks, pasteCount * PASTE_OFFSET);
+      const pasted = fromDiagram({ version: 1, name: '', blocks, connections });
+      set({
+        // The pasted blocks become the selection, ready to be dragged into place.
+        nodes: [...get().nodes.map((n) => ({ ...n, selected: false })), ...pasted.nodes.map((n) => ({ ...n, selected: true }))],
+        edges: [...get().edges.map((e) => ({ ...e, selected: false })), ...pasted.edges],
+      });
+      return true;
+    },
+    duplicate: () => {
+      const text = get().copySelection();
+      if (text) get().paste(text);
     },
   };
 });
